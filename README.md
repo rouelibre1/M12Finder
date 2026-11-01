@@ -10,7 +10,9 @@ Page web statique : on charge un GeoJSON de points, et pour chaque point elle af
 3. Cliquer sur **Rechercher les vues**.
 
 Pour chaque point, la liste affiche une miniature, la date de prise de vue, la distance et le cap entre la
-photo et le point. Le lien **Ouvrir** lance la visionneuse Panoramax sur la photo, orientée vers le point.
+photo et le point. Pour les photos 360°, la miniature est recadrée sur la direction du point (60° de champ
+horizontal), à partir de l'image équirectangulaire. Le lien **Ouvrir** lance la visionneuse Panoramax
+(par défaut `https://panoramax.ign.fr/`, modifiable dans les paramètres) sur la photo, orientée vers le point.
 Les boutons ◀ ▶ font défiler les autres vues trouvées (de la plus récente à la plus ancienne). Si la plus
 récente est masquée, par exemple par un véhicule, on peut ainsi en choisir une autre.
 **Exporter CSV** enregistre la vue choisie pour chaque point.

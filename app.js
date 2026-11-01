@@ -200,6 +200,9 @@ async function searchPoint(p, signal) {
       collection: f.collection,
       datetime: props.datetime || null,
       thumb: f.assets?.thumb?.href || f.assets?.sd?.href || props["geovisio:thumbnail"] || null,
+      // Image équirectangulaire complète (360°), utilisée pour recadrer la miniature
+      pano: f.assets?.sd?.href ||
+        Object.values(f.assets || {}).find((a) => a?.roles?.includes("visual"))?.href || null,
       azimuth: props["view:azimuth"],
       fov: props["pers:interior_orientation"]?.field_of_view,
       distance: distanceM(clon, clat, p.lon, p.lat),
@@ -247,6 +250,57 @@ function formatDate(dt) {
   if (!dt) return "?";
   const d = new Date(dt);
   return isNaN(d) ? dt : d.toLocaleString("fr-FR", { dateStyle: "medium", timeStyle: "short" });
+}
+
+// ---------------------------------------------------------------------------
+// Miniatures 360° recadrées vers le point
+// ---------------------------------------------------------------------------
+const PANO_CROP_FOV = 60; // champ horizontal de la miniature recadrée (°)
+
+// Dessine dans le canvas la partie de l'image équirectangulaire située au cap `heading`.
+// Le centre de l'image correspond au cap de la photo (`view:azimuth`).
+function drawPanoCrop(canvas, img, heading, azimuth) {
+  const W = img.naturalWidth, H = img.naturalHeight;
+  const cw = canvas.width, ch = canvas.height;
+  const sw = (W * PANO_CROP_FOV) / 360;
+  const sh = (sw * ch) / cw;
+  const rel = (((heading - (azimuth || 0)) % 360) + 360) % 360; // 0..360, 0 = centre de l'image
+  let sx = ((0.5 + rel / 360) * W - sw / 2) % W;
+  if (sx < 0) sx += W;
+  const sy = Math.max(0, H / 2 - sh / 2);
+  const ctx = canvas.getContext("2d");
+  const scale = cw / sw;
+  const w1 = Math.min(sw, W - sx);
+  ctx.drawImage(img, sx, sy, w1, sh, 0, 0, w1 * scale, ch);
+  if (w1 < sw) ctx.drawImage(img, 0, sy, sw - w1, sh, w1 * scale, 0, (sw - w1) * scale, ch); // raccord 360°
+}
+
+function loadPanoCrop(canvas) {
+  const { src, heading, azimuth, fallback } = canvas.dataset;
+  const img = new Image();
+  img.onload = () => drawPanoCrop(canvas, img, Number(heading), Number(azimuth));
+  img.onerror = () => {
+    if (fallback) canvas.replaceWith(el("img", { src: fallback, alt: canvas.getAttribute("aria-label") }));
+  };
+  img.src = src;
+}
+
+// Ne charge l'image qu'à l'approche de la ligne (les images 360° sont lourdes)
+const panoObserver = "IntersectionObserver" in window
+  ? new IntersectionObserver((entries) => entries.forEach((e) => {
+    if (e.isIntersecting) { panoObserver.unobserve(e.target); loadPanoCrop(e.target); }
+  }), { rootMargin: "400px" })
+  : null;
+
+function panoThumb(c) {
+  const canvas = el("canvas", {
+    width: 480, height: 320, role: "img", "aria-label": `Vue ${c.id}, orientée vers le point`,
+    "data-src": c.pano, "data-heading": String(c.camToPoint), "data-azimuth": String(c.azimuth || 0),
+    "data-fallback": c.thumb || "",
+  });
+  if (panoObserver) panoObserver.observe(canvas);
+  else loadPanoCrop(canvas);
+  return canvas;
 }
 
 // ---------------------------------------------------------------------------
@@ -300,7 +354,8 @@ function renderRowBody(i) {
   const is360 = c.fov === 360;
   const thumbCell = el("td", { class: "thumb" },
     el("a", { href: url, target: "_blank", rel: "noopener", title: "Ouvrir dans Panoramax, orientée vers le point" },
-      c.thumb ? el("img", { src: c.thumb, loading: "lazy", alt: `Vue ${c.id}` }) : "Ouvrir la vue"),
+      is360 && c.pano ? panoThumb(c)
+        : c.thumb ? el("img", { src: c.thumb, loading: "lazy", alt: `Vue ${c.id}` }) : "Ouvrir la vue"),
     el("span", { class: "muted" }, is360 ? "360° " : "", el("a", { href: url, target: "_blank", rel: "noopener" }, "Ouvrir ↗")));
 
   const warn = [];

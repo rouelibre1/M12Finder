@@ -50,7 +50,7 @@ table { width: 100%; border-collapse: collapse; margin-top: 1rem; background: #f
 th, td { border-bottom: 1px solid #e1e5ea; padding: .5rem; text-align: left; vertical-align: middle; }
 th { background: #eef1f4; position: sticky; top: 0; z-index: 1; }
 td.thumb { width: 260px; }
-td.thumb img { width: 240px; height: 160px; object-fit: cover; border-radius: 4px; display: block; background: #dde2e7; }
+td.thumb img, td.thumb canvas { width: 240px; height: 160px; object-fit: cover; border-radius: 4px; display: block; background: #dde2e7; }
 td.thumb a { display: block; }
 .muted { color: #7a8794; font-size: .85rem; }
 .warn { color: #b45309; font-size: .85rem; }
