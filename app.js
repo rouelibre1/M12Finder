@@ -6,6 +6,7 @@
 const state = {
   points: [],      // { idx, lon, lat, props }
   results: [],     // par point : { status, candidates, choice, error, facingFallback }
+  detectedMode: null, // convention d'angle déduite du fichier ("facing" | "opposite" | null)
   fileName: "",
   done: new Set(), // clés des points marqués « traité » (mémorisées par fichier)
   abort: null,
@@ -97,6 +98,47 @@ function facingOf(p) {
   return m ? ((Number(m[0]) % 360) + 360) % 360 : null;
 }
 
+// Déduit le sens de l'angle à partir du fichier : un panonceau sur un feu fait face
+// aux véhicules qui arrivent, donc sa face regarde à l'opposé du carrefour.
+// On compare l'angle de chaque point au cap vers le centre des points voisins (< 50 m) :
+// angle ≈ cap vers le carrefour  -> l'angle est le sens de circulation ("opposite") ;
+// angle ≈ cap opposé             -> l'angle est la direction de la face ("facing").
+function detectConvention(points) {
+  const sample = points.filter((p) => facingOf(p) !== null).slice(0, 3000);
+  let toward = 0, away = 0;
+  sample.forEach((p) => {
+    let n = 0, sLon = 0, sLat = 0;
+    sample.forEach((q) => {
+      if (q !== p && distanceM(p.lon, p.lat, q.lon, q.lat) < 50) { n++; sLon += q.lon; sLat += q.lat; }
+    });
+    if (n < 2) return;
+    const cLon = sLon / n, cLat = sLat / n;
+    if (distanceM(p.lon, p.lat, cLon, cLat) < 5) return;
+    const d = angleDiff(facingOf(p), bearing(p.lon, p.lat, cLon, cLat));
+    if (d <= 60) toward++;
+    else if (d >= 120) away++;
+  });
+  const n = toward + away;
+  if (n < 10) return { mode: null, n };
+  if (toward / n >= 0.7) return { mode: "opposite", n, ratio: toward / n };
+  if (away / n >= 0.7) return { mode: "facing", n, ratio: away / n };
+  return { mode: null, n };
+}
+
+function refreshConvention() {
+  const det = state.points.length && $("angleField").value ? detectConvention(state.points) : { mode: null, n: 0 };
+  state.detectedMode = det.mode;
+  $("angleHint").textContent = !state.points.length || !$("angleField").value ? ""
+    : det.mode === "opposite" ? `Détecté : sens de circulation (${Math.round(det.ratio * 100)} % de ${det.n} points)`
+    : det.mode === "facing" ? `Détecté : direction de la face (${Math.round(det.ratio * 100)} % de ${det.n} points)`
+    : "Sens non déterminé : orientation ignorée en mode automatique";
+}
+
+function angleMode() {
+  const m = $("angleMode").value;
+  return m === "auto" ? (state.detectedMode || "off") : m;
+}
+
 // ---------------------------------------------------------------------------
 // API Panoramax
 // ---------------------------------------------------------------------------
@@ -141,15 +183,18 @@ async function searchPoint(p, signal) {
     } else throw e;
   }
 
-  const facing = $("angleMode").value === "off" ? null : facingOf(p);
-  const faceDir = facing === null ? null
-    : $("angleMode").value === "opposite" ? (facing + 180) % 360 : facing;
+  const mode = angleMode();
+  const facing = mode === "off" ? null : facingOf(p);
+  const faceDir = facing === null ? null : mode === "opposite" ? (facing + 180) % 360 : facing;
+  const faceMax = Math.min(90, Math.max(5, Number($("faceMax").value) || 45));
 
   const candidates = (data.features || []).map((f) => {
     const [clon, clat] = f.geometry.coordinates;
     const props = f.properties || {};
     const camToPoint = bearing(clon, clat, p.lon, p.lat);
     const pointToCam = (camToPoint + 180) % 360;
+    // Écart entre l'axe de la face et la direction panneau -> photo (0 = pile en face)
+    const faceOffset = faceDir === null ? null : angleDiff(pointToCam, faceDir);
     return {
       id: f.id,
       collection: f.collection,
@@ -159,21 +204,28 @@ async function searchPoint(p, signal) {
       fov: props["pers:interior_orientation"]?.field_of_view,
       distance: distanceM(clon, clat, p.lon, p.lat),
       camToPoint,
-      inFront: faceDir === null ? true : angleDiff(pointToCam, faceDir) <= 90,
+      faceOffset,
+      inFront: faceOffset === null ? true : faceOffset <= faceMax,
     };
   });
 
-  // Plus récente d'abord ; à jour égal, la plus proche
-  candidates.sort((a, b) => {
-    const da = (b.datetime || "").slice(0, 10).localeCompare((a.datetime || "").slice(0, 10));
-    if (da !== 0) return da;
-    return a.distance - b.distance;
-  });
+  const byDay = (a, b) => (b.datetime || "").slice(0, 10).localeCompare((a.datetime || "").slice(0, 10));
 
-  const front = candidates.filter((c) => c.inFront);
-  const facingFallback = faceDir !== null && front.length === 0 && candidates.length > 0;
-  const ordered = faceDir === null ? candidates : [...front, ...candidates.filter((c) => !c.inFront)];
-  return { candidates: ordered, facingFallback };
+  if (faceDir === null) {
+    // Plus récente d'abord ; à jour égal, la plus proche
+    candidates.sort((a, b) => byDay(a, b) || a.distance - b.distance);
+    return { candidates, facingFallback: false };
+  }
+
+  // Vues de face : la plus récente d'abord ; pour un même jour (même passage),
+  // la plus en face, en pénalisant un peu l'éloignement (1° ≈ 1 m)
+  const front = candidates.filter((c) => c.inFront)
+    .sort((a, b) => byDay(a, b) || (a.faceOffset + a.distance) - (b.faceOffset + b.distance));
+  // Autres vues : la moins de biais d'abord
+  const others = candidates.filter((c) => !c.inFront)
+    .sort((a, b) => a.faceOffset - b.faceOffset || byDay(a, b));
+  const facingFallback = front.length === 0 && others.length > 0;
+  return { candidates: [...front, ...others], facingFallback };
 }
 
 // ---------------------------------------------------------------------------
@@ -252,8 +304,8 @@ function renderRowBody(i) {
     el("span", { class: "muted" }, is360 ? "360° " : "", el("a", { href: url, target: "_blank", rel: "noopener" }, "Ouvrir ↗")));
 
   const warn = [];
-  if (r.facingFallback) warn.push(el("div", { class: "warn" }, "Aucune vue du côté de la face : vue la plus récente affichée."));
-  else if (!c.inFront) warn.push(el("div", { class: "warn" }, "Vue prise du côté dos du panneau."));
+  if (r.facingFallback) warn.push(el("div", { class: "warn" }, "Aucune vue de face : vue la moins de biais affichée."));
+  else if (!c.inFront) warn.push(el("div", { class: "warn" }, "Vue de biais, de profil ou de dos."));
 
   const nav = el("td", {}, el("div", { class: "nav" },
     el("button", { class: "small", onclick: () => choose(i, -1), ...(r.choice === 0 ? { disabled: "" } : {}) }, "◀"),
@@ -267,7 +319,9 @@ function renderRowBody(i) {
     thumbCell,
     el("td", {}, formatDate(c.datetime)),
     el("td", {}, `${c.distance.toFixed(1)} m`),
-    el("td", {}, `${Math.round(c.camToPoint) % 360}°`),
+    el("td", {}, `${Math.round(c.camToPoint) % 360}°`,
+      c.faceOffset === null ? null : el("div", { class: c.inFront ? "muted" : "warn" },
+        `écart / face : ${Math.round(c.faceOffset)}°`)),
     nav,
   );
   return tr;
@@ -391,7 +445,7 @@ async function run() {
 
 function exportCSV() {
   const header = ["n", "libelle", "lon", "lat", "picture_id", "collection_id", "date_prise_de_vue",
-    "distance_m", "cap_vers_point", "face_visible", "nb_candidates", "url_panoramax", "url_miniature", "traite"];
+    "distance_m", "cap_vers_point", "face_visible", "ecart_face_deg", "nb_candidates", "url_panoramax", "url_miniature", "traite"];
   const rows = [header];
   state.points.forEach((p, i) => {
     const r = state.results[i] || {};
@@ -400,7 +454,8 @@ function exportCSV() {
       p.idx, labelOf(p), p.lon, p.lat,
       c ? c.id : "", c ? c.collection : "", c ? c.datetime : "",
       c ? c.distance.toFixed(1) : "", c ? Math.round(c.camToPoint) % 360 : "",
-      c ? (c.inFront ? "oui" : "non") : "",
+      c ? (c.faceOffset === null ? "" : c.inFront ? "oui" : "non") : "",
+      c && c.faceOffset !== null ? Math.round(c.faceOffset) : "",
       r.status === "done" ? r.candidates.length : (r.status === "error" ? "erreur" : ""),
       c ? viewerUrl(c) : "", c && c.thumb ? c.thumb : "",
       isDone(p) ? "oui" : "non",
@@ -428,6 +483,7 @@ function loadText(text, name) {
     state.fileName = name;
     loadDone();
     fillFieldSelects(points);
+    refreshConvention();
     renderAll();
     updateDoneCount();
     $("run").disabled = points.length === 0;
@@ -456,3 +512,4 @@ $("run").addEventListener("click", run);
 $("stop").addEventListener("click", () => state.abort && state.abort.abort());
 $("export").addEventListener("click", exportCSV);
 $("labelField").addEventListener("change", () => state.points.length && renderAll());
+$("angleField").addEventListener("change", refreshConvention);

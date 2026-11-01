@@ -35,12 +35,26 @@ Pour chaque point, la page appelle `GET {API}/search` avec :
 Les vues sont classées par date de prise de vue décroissante. Pour une même journée, la photo la plus
 proche passe en premier.
 
-### Orientation des panneaux (facultatif)
+### Vue de face (orientation des panneaux)
 
 Si les points ont un champ d'orientation (par exemple `angles_nord_panneaux`, en degrés depuis le nord),
-l'option **Face visible** fait passer en premier les photos prises du côté de la face du panneau.
-L'option choisie dit dans quel sens lire cet angle. Si aucune photo n'est du bon côté, la plus récente
-est affichée quand même, avec un avertissement.
+la page privilégie les photos qui montrent la **face** du panneau :
+
+- **Sens de l'angle** : en mode « Automatique », il est déduit du fichier. Les panonceaux posés sur des
+  feux font face aux véhicules qui arrivent, donc leur face est tournée vers l'extérieur du carrefour. On
+  compare l'angle de chaque point au cap vers le centre des points voisins (moins de 50 m). Pour
+  `signalisation_verticale.geojson`, l'angle va vers le carrefour dans 97 % des cas : il indique le **sens
+  de circulation**, et la face regarde à l'opposé (angle + 180°). Les deux conventions peuvent aussi être
+  choisies à la main.
+- **Écart avec la face** : c'est l'angle entre l'axe perpendiculaire à la face et la direction
+  panneau → photo (0° = pile en face, 90° = de profil, 180° = de dos). Une photo est retenue « de face »
+  si cet écart ne dépasse pas l'écart maximal (45° par défaut).
+- **Classement** : les vues de face viennent d'abord, de la plus récente à la plus ancienne. Pour un même
+  jour (un même passage), la plus en face passe en premier, avec une légère pénalité pour la distance
+  (1° ≈ 1 m). Viennent ensuite les autres vues, de la moins de biais à la plus de biais.
+- **Sans vue de face** : la vue la moins de biais est affichée, avec un avertissement.
+
+L'écart avec la face est affiché pour chaque vue et exporté dans la colonne `ecart_face_deg` du CSV.
 
 ## Format d'entrée
 

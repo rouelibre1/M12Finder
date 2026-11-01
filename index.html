@@ -47,13 +47,19 @@
           Champ orientation
           <select id="angleField"><option value="">(aucun)</option></select>
         </label>
-        <label title="Ne garder que les photos prises du côté de la face du panneau. Si aucune ne convient, la vue la plus récente est gardée et signalée.">
+        <label title="Sens de lecture de l'angle. « Automatique » le déduit du fichier : les panneaux de feux font face aux véhicules qui arrivent vers le carrefour.">
           Face visible
           <select id="angleMode">
+            <option value="auto">Automatique (déduit du fichier)</option>
             <option value="off">Ignorer l'orientation</option>
-            <option value="facing">La face regarde vers l'angle</option>
-            <option value="opposite">La face regarde à l'opposé de l'angle</option>
+            <option value="facing">L'angle indique où regarde la face</option>
+            <option value="opposite">L'angle indique le sens de circulation (face à l'opposé)</option>
           </select>
+          <span id="angleHint" class="muted"></span>
+        </label>
+        <label title="Écart maximal entre l'axe perpendiculaire à la face et la direction panneau → photo. 0° = photo prise pile en face ; 90° = de profil.">
+          Écart max. avec l'axe de la face (°)
+          <input type="number" id="faceMax" value="45" min="5" max="90" step="5" />
         </label>
         <label>Requêtes simultanées
           <input type="number" id="concurrency" value="4" min="1" max="10" step="1" />
