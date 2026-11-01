@@ -1,0 +1,91 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>M12Finder – vues Panoramax par point</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <header>
+    <h1>M12Finder</h1>
+    <p>Chargez un GeoJSON de points : pour chaque point, l'outil cherche la vue Panoramax la plus récente qui regarde vers ce point.</p>
+  </header>
+
+  <section id="input">
+    <div id="dropzone">
+      <p>Glissez un fichier <code>.geojson</code> ici ou</p>
+      <input type="file" id="file" accept=".geojson,.json,application/geo+json,application/json" />
+    </div>
+
+    <details open>
+      <summary>Paramètres</summary>
+      <div class="params">
+        <label>API Panoramax
+          <input type="url" id="endpoint" value="https://api.panoramax.xyz/api" />
+        </label>
+        <label>Visionneuse
+          <input type="url" id="viewer" value="https://explore.panoramax.fr/" />
+        </label>
+        <label>Distance min (m)
+          <input type="number" id="distMin" value="2" min="0" step="1" />
+        </label>
+        <label>Distance max (m)
+          <input type="number" id="distMax" value="20" min="1" step="1" />
+        </label>
+        <label title="Écart d'angle accepté entre l'axe de la photo et la direction du point (2 à 180°). Plus petit = point plus centré. Ignoré pour les photos 360°.">
+          Tolérance de cadrage (°)
+          <input type="number" id="fov" value="60" min="2" max="180" step="1" />
+        </label>
+        <label>Prises de vue depuis le
+          <input type="date" id="minDate" />
+        </label>
+        <label>Champ libellé
+          <select id="labelField"><option value="">(n° de ligne)</option></select>
+        </label>
+        <label title="Champ contenant l'orientation de la face du panneau, en degrés depuis le nord. Si plusieurs valeurs (« 202, 202 »), la première est utilisée.">
+          Champ orientation
+          <select id="angleField"><option value="">(aucun)</option></select>
+        </label>
+        <label title="Ne garder que les photos prises du côté de la face du panneau. Si aucune ne convient, la vue la plus récente est gardée et signalée.">
+          Face visible
+          <select id="angleMode">
+            <option value="off">Ignorer l'orientation</option>
+            <option value="facing">La face regarde vers l'angle</option>
+            <option value="opposite">La face regarde à l'opposé de l'angle</option>
+          </select>
+        </label>
+        <label>Requêtes simultanées
+          <input type="number" id="concurrency" value="4" min="1" max="10" step="1" />
+        </label>
+      </div>
+    </details>
+
+    <div class="actions">
+      <button id="run" disabled>Rechercher les vues</button>
+      <button id="stop" disabled>Arrêter</button>
+      <button id="export" disabled>Exporter CSV</button>
+      <span id="status"></span>
+    </div>
+  </section>
+
+  <section>
+    <table id="results" hidden>
+      <thead>
+        <tr>
+          <th>#</th>
+          <th>Point</th>
+          <th>Vue</th>
+          <th>Date de prise de vue</th>
+          <th>Distance</th>
+          <th>Cap vers le point</th>
+          <th>Candidates</th>
+        </tr>
+      </thead>
+      <tbody></tbody>
+    </table>
+  </section>
+
+  <script src="app.js"></script>
+</body>
+</html>

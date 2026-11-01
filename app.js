@@ -1,0 +1,401 @@
+"use strict";
+
+// ---------------------------------------------------------------------------
+// État
+// ---------------------------------------------------------------------------
+const state = {
+  points: [],      // { idx, lon, lat, props }
+  results: [],     // par point : { status, candidates, choice, error, facingFallback }
+  abort: null,
+};
+
+const $ = (id) => document.getElementById(id);
+
+// ---------------------------------------------------------------------------
+// Géométrie
+// ---------------------------------------------------------------------------
+const toRad = (d) => (d * Math.PI) / 180;
+const toDeg = (r) => (r * 180) / Math.PI;
+
+function distanceM(lon1, lat1, lon2, lat2) {
+  const R = 6371008.8;
+  const dLat = toRad(lat2 - lat1);
+  const dLon = toRad(lon2 - lon1);
+  const a = Math.sin(dLat / 2) ** 2 +
+    Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLon / 2) ** 2;
+  return 2 * R * Math.asin(Math.sqrt(a));
+}
+
+// Cap (0 = nord, 90 = est) pour aller de (lon1, lat1) vers (lon2, lat2)
+function bearing(lon1, lat1, lon2, lat2) {
+  const y = Math.sin(toRad(lon2 - lon1)) * Math.cos(toRad(lat2));
+  const x = Math.cos(toRad(lat1)) * Math.sin(toRad(lat2)) -
+    Math.sin(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.cos(toRad(lon2 - lon1));
+  return (toDeg(Math.atan2(y, x)) + 360) % 360;
+}
+
+const angleDiff = (a, b) => Math.abs(((a - b + 540) % 360) - 180);
+
+// ---------------------------------------------------------------------------
+// Lecture du GeoJSON
+// ---------------------------------------------------------------------------
+function parseGeoJSON(text) {
+  const data = JSON.parse(text);
+  const features = data.type === "FeatureCollection" ? data.features
+    : data.type === "Feature" ? [data] : [];
+  const points = [];
+  let skipped = 0;
+  features.forEach((f, i) => {
+    const g = f && f.geometry;
+    const coordsList = !g ? [] : g.type === "Point" ? [g.coordinates]
+      : g.type === "MultiPoint" ? g.coordinates : null;
+    if (!coordsList) { skipped++; return; }
+    coordsList.forEach((c) => {
+      const [lon, lat] = c.map(Number);
+      if (!isFinite(lon) || !isFinite(lat)) { skipped++; return; }
+      points.push({ idx: points.length + 1, featureIndex: i, lon, lat, props: f.properties || {} });
+    });
+  });
+  return { points, skipped };
+}
+
+function fillFieldSelects(points) {
+  const keys = new Set();
+  points.slice(0, 200).forEach((p) => Object.keys(p.props).forEach((k) => keys.add(k)));
+  const fill = (sel, preferred) => {
+    const keep = sel.options[0];
+    sel.innerHTML = "";
+    sel.appendChild(keep);
+    [...keys].forEach((k) => {
+      const o = document.createElement("option");
+      o.value = o.textContent = k;
+      sel.appendChild(o);
+    });
+    const hit = preferred.find((k) => keys.has(k));
+    sel.value = hit || "";
+  };
+  fill($("labelField"), ["id_support", "id", "name", "nom"]);
+  fill($("angleField"), ["angles_nord_panneaux", "angle", "orientation", "direction"]);
+}
+
+function labelOf(p) {
+  const f = $("labelField").value;
+  const v = f ? p.props[f] : null;
+  return v === undefined || v === null || v === "" ? `Point ${p.idx}` : String(v);
+}
+
+// Première valeur numérique du champ d'orientation (« 202, 202 » -> 202)
+function facingOf(p) {
+  const f = $("angleField").value;
+  if (!f) return null;
+  let v = p.props[f];
+  if (Array.isArray(v)) v = v[0];
+  if (v === undefined || v === null) return null;
+  const m = String(v).match(/-?\d+(\.\d+)?/);
+  return m ? ((Number(m[0]) % 360) + 360) % 360 : null;
+}
+
+// ---------------------------------------------------------------------------
+// API Panoramax
+// ---------------------------------------------------------------------------
+function searchUrl(p, withSort) {
+  const base = $("endpoint").value.replace(/\/+$/, "");
+  const dMin = Math.max(0, Math.round(Number($("distMin").value) || 0));
+  const dMax = Math.max(dMin + 1, Math.round(Number($("distMax").value) || 20));
+  const fov = Math.min(180, Math.max(2, Math.round(Number($("fov").value) || 30)));
+  const params = new URLSearchParams({
+    place_position: `${p.lon.toFixed(7)},${p.lat.toFixed(7)}`,
+    place_distance: `${dMin}-${dMax}`,
+    place_fov_tolerance: String(fov),
+    limit: "100",
+  });
+  const minDate = $("minDate").value;
+  if (minDate) params.set("datetime", `${minDate}T00:00:00Z/..`);
+  if (withSort) params.set("sortby", "-ts");
+  return `${base}/search?${params}`;
+}
+
+async function fetchJSON(url, signal) {
+  const r = await fetch(url, { signal, headers: { Accept: "application/geo+json, application/json" } });
+  if (!r.ok) {
+    const err = new Error(`HTTP ${r.status}`);
+    err.status = r.status;
+    throw err;
+  }
+  return r.json();
+}
+
+let sortSupported = true;
+
+async function searchPoint(p, signal) {
+  let data;
+  try {
+    data = await fetchJSON(searchUrl(p, sortSupported), signal);
+  } catch (e) {
+    // Si l'instance refuse le tri, on réessaie sans (tri fait côté client)
+    if (sortSupported && e.status >= 400 && e.status < 500) {
+      sortSupported = false;
+      data = await fetchJSON(searchUrl(p, false), signal);
+    } else throw e;
+  }
+
+  const facing = $("angleMode").value === "off" ? null : facingOf(p);
+  const faceDir = facing === null ? null
+    : $("angleMode").value === "opposite" ? (facing + 180) % 360 : facing;
+
+  const candidates = (data.features || []).map((f) => {
+    const [clon, clat] = f.geometry.coordinates;
+    const props = f.properties || {};
+    const camToPoint = bearing(clon, clat, p.lon, p.lat);
+    const pointToCam = (camToPoint + 180) % 360;
+    return {
+      id: f.id,
+      collection: f.collection,
+      datetime: props.datetime || null,
+      thumb: f.assets?.thumb?.href || f.assets?.sd?.href || props["geovisio:thumbnail"] || null,
+      azimuth: props["view:azimuth"],
+      fov: props["pers:interior_orientation"]?.field_of_view,
+      distance: distanceM(clon, clat, p.lon, p.lat),
+      camToPoint,
+      inFront: faceDir === null ? true : angleDiff(pointToCam, faceDir) <= 90,
+    };
+  });
+
+  // Plus récente d'abord ; à jour égal, la plus proche
+  candidates.sort((a, b) => {
+    const da = (b.datetime || "").slice(0, 10).localeCompare((a.datetime || "").slice(0, 10));
+    if (da !== 0) return da;
+    return a.distance - b.distance;
+  });
+
+  const front = candidates.filter((c) => c.inFront);
+  const facingFallback = faceDir !== null && front.length === 0 && candidates.length > 0;
+  const ordered = faceDir === null ? candidates : [...front, ...candidates.filter((c) => !c.inFront)];
+  return { candidates: ordered, facingFallback };
+}
+
+// ---------------------------------------------------------------------------
+// Liens visionneuse
+// ---------------------------------------------------------------------------
+function viewerUrl(c) {
+  const base = $("viewer").value;
+  // xyz = cap / inclinaison / zoom (0-100) : on oriente la vue vers le point
+  const zoom = Math.min(60, Math.max(0, Math.round(c.distance * 3)));
+  const sep = base.includes("?") ? "&" : "?";
+  return `${base}${sep}focus=pic&pic=${encodeURIComponent(c.id)}&xyz=${c.camToPoint.toFixed(2)}/0/${zoom}`;
+}
+
+function osmUrl(p) {
+  return `https://www.openstreetmap.org/?mlat=${p.lat}&mlon=${p.lon}#map=19/${p.lat}/${p.lon}`;
+}
+
+function formatDate(dt) {
+  if (!dt) return "?";
+  const d = new Date(dt);
+  return isNaN(d) ? dt : d.toLocaleString("fr-FR", { dateStyle: "medium", timeStyle: "short" });
+}
+
+// ---------------------------------------------------------------------------
+// Rendu
+// ---------------------------------------------------------------------------
+function el(tag, attrs = {}, ...children) {
+  const e = document.createElement(tag);
+  Object.entries(attrs).forEach(([k, v]) => {
+    if (k === "class") e.className = v;
+    else if (k.startsWith("on")) e.addEventListener(k.slice(2), v);
+    else e.setAttribute(k, v);
+  });
+  children.flat().forEach((c) => c !== null && c !== undefined &&
+    e.appendChild(typeof c === "string" ? document.createTextNode(c) : c));
+  return e;
+}
+
+function renderRow(i) {
+  const p = state.points[i];
+  const r = state.results[i];
+  const tr = el("tr", { id: `row-${i}` });
+
+  const pointCell = el("td", {},
+    el("strong", {}, labelOf(p)), el("br"),
+    el("a", { href: osmUrl(p), target: "_blank", rel: "noopener", class: "muted" },
+      `${p.lat.toFixed(6)}, ${p.lon.toFixed(6)}`));
+
+  if (!r || r.status === "pending") {
+    tr.className = "pending";
+    tr.append(el("td", {}, String(p.idx)), pointCell, el("td", { colspan: 5 }, "En attente…"));
+    return tr;
+  }
+  if (r.status === "loading") {
+    tr.className = "pending";
+    tr.append(el("td", {}, String(p.idx)), pointCell, el("td", { colspan: 5 }, "Recherche…"));
+    return tr;
+  }
+  if (r.status === "error") {
+    tr.append(el("td", {}, String(p.idx)), pointCell,
+      el("td", { colspan: 5, class: "error" }, `Erreur : ${r.error}`));
+    return tr;
+  }
+  if (!r.candidates.length) {
+    tr.append(el("td", {}, String(p.idx)), pointCell,
+      el("td", { colspan: 5, class: "muted" }, "Aucune vue Panoramax ne regarde ce point."));
+    return tr;
+  }
+
+  const c = r.candidates[r.choice];
+  const url = viewerUrl(c);
+  const is360 = c.fov === 360;
+  const thumbCell = el("td", { class: "thumb" },
+    el("a", { href: url, target: "_blank", rel: "noopener", title: "Ouvrir dans Panoramax, orientée vers le point" },
+      c.thumb ? el("img", { src: c.thumb, loading: "lazy", alt: `Vue ${c.id}` }) : "Ouvrir la vue"),
+    el("span", { class: "muted" }, is360 ? "360° " : "", el("a", { href: url, target: "_blank", rel: "noopener" }, "Ouvrir ↗")));
+
+  const warn = [];
+  if (r.facingFallback) warn.push(el("div", { class: "warn" }, "Aucune vue du côté de la face : vue la plus récente affichée."));
+  else if (!c.inFront) warn.push(el("div", { class: "warn" }, "Vue prise du côté dos du panneau."));
+
+  const nav = el("td", {}, el("div", { class: "nav" },
+    el("button", { class: "small", onclick: () => choose(i, -1), ...(r.choice === 0 ? { disabled: "" } : {}) }, "◀"),
+    `${r.choice + 1} / ${r.candidates.length}`,
+    el("button", { class: "small", onclick: () => choose(i, +1), ...(r.choice >= r.candidates.length - 1 ? { disabled: "" } : {}) }, "▶")),
+    warn);
+
+  tr.append(
+    el("td", {}, String(p.idx)),
+    pointCell,
+    thumbCell,
+    el("td", {}, formatDate(c.datetime)),
+    el("td", {}, `${c.distance.toFixed(1)} m`),
+    el("td", {}, `${Math.round(c.camToPoint) % 360}°`),
+    nav,
+  );
+  return tr;
+}
+
+function updateRow(i) {
+  const old = document.getElementById(`row-${i}`);
+  const row = renderRow(i);
+  if (old) old.replaceWith(row);
+  else $("results").tBodies[0].appendChild(row);
+}
+
+function choose(i, delta) {
+  const r = state.results[i];
+  r.choice = Math.min(r.candidates.length - 1, Math.max(0, r.choice + delta));
+  updateRow(i);
+}
+
+function renderAll() {
+  const tbody = $("results").tBodies[0];
+  tbody.innerHTML = "";
+  state.points.forEach((_, i) => updateRow(i));
+  $("results").hidden = state.points.length === 0;
+}
+
+function setStatus(t) { $("status").textContent = t; }
+
+// ---------------------------------------------------------------------------
+// Traitement
+// ---------------------------------------------------------------------------
+async function run() {
+  if (!state.points.length) return;
+  state.abort = new AbortController();
+  const signal = state.abort.signal;
+  sortSupported = true;
+  state.results = state.points.map(() => ({ status: "pending" }));
+  renderAll();
+  $("run").disabled = true;
+  $("stop").disabled = false;
+  $("export").disabled = true;
+
+  let next = 0, done = 0, found = 0;
+  const total = state.points.length;
+  const worker = async () => {
+    while (next < total && !signal.aborted) {
+      const i = next++;
+      state.results[i] = { status: "loading" };
+      updateRow(i);
+      try {
+        const { candidates, facingFallback } = await searchPoint(state.points[i], signal);
+        state.results[i] = { status: "done", candidates, choice: 0, facingFallback };
+        if (candidates.length) found++;
+      } catch (e) {
+        if (signal.aborted) { state.results[i] = { status: "pending" }; updateRow(i); return; }
+        state.results[i] = { status: "error", error: e.message || String(e) };
+      }
+      done++;
+      updateRow(i);
+      setStatus(`${done} / ${total} points traités – ${found} avec une vue`);
+    }
+  };
+  const n = Math.min(10, Math.max(1, Number($("concurrency").value) || 4));
+  await Promise.all(Array.from({ length: n }, worker));
+
+  setStatus(`${signal.aborted ? "Arrêté – " : "Terminé – "}${done} / ${total} points traités, ${found} avec une vue`);
+  $("run").disabled = false;
+  $("stop").disabled = true;
+  $("export").disabled = done === 0;
+}
+
+function exportCSV() {
+  const header = ["n", "libelle", "lon", "lat", "picture_id", "collection_id", "date_prise_de_vue",
+    "distance_m", "cap_vers_point", "face_visible", "nb_candidates", "url_panoramax", "url_miniature"];
+  const rows = [header];
+  state.points.forEach((p, i) => {
+    const r = state.results[i] || {};
+    const c = r.status === "done" && r.candidates.length ? r.candidates[r.choice] : null;
+    rows.push([
+      p.idx, labelOf(p), p.lon, p.lat,
+      c ? c.id : "", c ? c.collection : "", c ? c.datetime : "",
+      c ? c.distance.toFixed(1) : "", c ? Math.round(c.camToPoint) % 360 : "",
+      c ? (c.inFront ? "oui" : "non") : "",
+      r.status === "done" ? r.candidates.length : (r.status === "error" ? "erreur" : ""),
+      c ? viewerUrl(c) : "", c && c.thumb ? c.thumb : "",
+    ]);
+  });
+  const csv = rows.map((row) => row.map((v) => {
+    const s = String(v ?? "");
+    return /[";\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+  }).join(";")).join("\n");
+  const blob = new Blob(["﻿" + csv], { type: "text/csv;charset=utf-8" });
+  const a = el("a", { href: URL.createObjectURL(blob), download: "vues_panoramax.csv" });
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+}
+
+// ---------------------------------------------------------------------------
+// Chargement du fichier
+// ---------------------------------------------------------------------------
+function loadText(text, name) {
+  try {
+    const { points, skipped } = parseGeoJSON(text);
+    state.points = points;
+    state.results = [];
+    fillFieldSelects(points);
+    renderAll();
+    $("run").disabled = points.length === 0;
+    $("export").disabled = true;
+    setStatus(`${name} : ${points.length} points chargés` + (skipped ? ` (${skipped} entités ignorées, non ponctuelles)` : ""));
+  } catch (e) {
+    setStatus(`Fichier illisible : ${e.message}`);
+  }
+}
+
+function loadFile(file) {
+  if (!file) return;
+  file.text().then((t) => loadText(t, file.name));
+}
+
+$("file").addEventListener("change", (e) => loadFile(e.target.files[0]));
+const dz = $("dropzone");
+dz.addEventListener("dragover", (e) => { e.preventDefault(); dz.classList.add("over"); });
+dz.addEventListener("dragleave", () => dz.classList.remove("over"));
+dz.addEventListener("drop", (e) => {
+  e.preventDefault();
+  dz.classList.remove("over");
+  loadFile(e.dataTransfer.files[0]);
+});
+$("run").addEventListener("click", run);
+$("stop").addEventListener("click", () => state.abort && state.abort.abort());
+$("export").addEventListener("click", exportCSV);
+$("labelField").addEventListener("change", () => state.points.length && renderAll());
