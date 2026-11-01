@@ -377,13 +377,13 @@ async function run() {
       }
       done++;
       updateRow(i);
-      setStatus(`${done} / ${total} points traités – ${found} avec une vue`);
+      setStatus(`${done} / ${total} points analysés – ${found} avec une vue`);
     }
   };
   const n = Math.min(10, Math.max(1, Number($("concurrency").value) || 4));
   await Promise.all(Array.from({ length: n }, worker));
 
-  setStatus(`${signal.aborted ? "Arrêté – " : "Terminé – "}${done} / ${total} points traités, ${found} avec une vue`);
+  setStatus(`${signal.aborted ? "Arrêté – " : "Terminé – "}${done} / ${total} points analysés, ${found} avec une vue`);
   $("run").disabled = false;
   $("stop").disabled = true;
   $("export").disabled = done === 0;
