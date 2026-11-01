@@ -6,6 +6,8 @@
 const state = {
   points: [],      // { idx, lon, lat, props }
   results: [],     // par point : { status, candidates, choice, error, facingFallback }
+  fileName: "",
+  done: new Set(), // clés des points marqués « traité » (mémorisées par fichier)
   abort: null,
 };
 
@@ -210,7 +212,7 @@ function el(tag, attrs = {}, ...children) {
   return e;
 }
 
-function renderRow(i) {
+function renderRowBody(i) {
   const p = state.points[i];
   const r = state.results[i];
   const tr = el("tr", { id: `row-${i}` });
@@ -271,6 +273,20 @@ function renderRow(i) {
   return tr;
 }
 
+function renderRow(i) {
+  const tr = renderRowBody(i);
+  const done = isDone(state.points[i]);
+  if (done) tr.classList.add("done");
+  tr.appendChild(el("td", {},
+    el("button", {
+      class: done ? "small done-btn on" : "small done-btn",
+      "aria-pressed": String(done),
+      title: done ? "Cliquer pour retirer la marque" : "Marquer ce point comme traité",
+      onclick: () => toggleDone(i),
+    }, done ? "✔ Traité" : "Marquer traité")));
+  return tr;
+}
+
 function updateRow(i) {
   const old = document.getElementById(`row-${i}`);
   const row = renderRow(i);
@@ -292,6 +308,43 @@ function renderAll() {
 }
 
 function setStatus(t) { $("status").textContent = t; }
+
+// ---------------------------------------------------------------------------
+// Points traités (mémorisés dans le navigateur, par nom de fichier)
+// ---------------------------------------------------------------------------
+const doneStoreKey = () => `m12finder:traites:${state.fileName}`;
+const pointKey = (p) => `${p.lon.toFixed(7)},${p.lat.toFixed(7)}`;
+const isDone = (p) => state.done.has(pointKey(p));
+
+function loadDone() {
+  try {
+    state.done = new Set(JSON.parse(localStorage.getItem(doneStoreKey()) || "[]"));
+  } catch (e) {
+    state.done = new Set();
+  }
+}
+
+function saveDone() {
+  try {
+    localStorage.setItem(doneStoreKey(), JSON.stringify([...state.done]));
+  } catch (e) {
+    setStatus("Impossible d'enregistrer les points traités dans ce navigateur.");
+  }
+}
+
+function updateDoneCount() {
+  const n = state.points.filter(isDone).length;
+  $("doneCount").textContent = state.points.length ? `${n} / ${state.points.length} traités` : "";
+}
+
+function toggleDone(i) {
+  const k = pointKey(state.points[i]);
+  if (state.done.has(k)) state.done.delete(k);
+  else state.done.add(k);
+  saveDone();
+  updateRow(i);
+  updateDoneCount();
+}
 
 // ---------------------------------------------------------------------------
 // Traitement
@@ -338,7 +391,7 @@ async function run() {
 
 function exportCSV() {
   const header = ["n", "libelle", "lon", "lat", "picture_id", "collection_id", "date_prise_de_vue",
-    "distance_m", "cap_vers_point", "face_visible", "nb_candidates", "url_panoramax", "url_miniature"];
+    "distance_m", "cap_vers_point", "face_visible", "nb_candidates", "url_panoramax", "url_miniature", "traite"];
   const rows = [header];
   state.points.forEach((p, i) => {
     const r = state.results[i] || {};
@@ -350,6 +403,7 @@ function exportCSV() {
       c ? (c.inFront ? "oui" : "non") : "",
       r.status === "done" ? r.candidates.length : (r.status === "error" ? "erreur" : ""),
       c ? viewerUrl(c) : "", c && c.thumb ? c.thumb : "",
+      isDone(p) ? "oui" : "non",
     ]);
   });
   const csv = rows.map((row) => row.map((v) => {
@@ -371,8 +425,11 @@ function loadText(text, name) {
     const { points, skipped } = parseGeoJSON(text);
     state.points = points;
     state.results = [];
+    state.fileName = name;
+    loadDone();
     fillFieldSelects(points);
     renderAll();
+    updateDoneCount();
     $("run").disabled = points.length === 0;
     $("export").disabled = true;
     setStatus(`${name} : ${points.length} points chargés` + (skipped ? ` (${skipped} entités ignorées, non ponctuelles)` : ""));

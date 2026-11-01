@@ -15,6 +15,12 @@ Les boutons ◀ ▶ font défiler les autres vues trouvées (de la plus récente
 récente est masquée, par exemple par un véhicule, on peut ainsi en choisir une autre.
 **Exporter CSV** enregistre la vue choisie pour chaque point.
 
+Le bouton **Marquer traité** de chaque ligne signale qu'un point a été traité. La ligne passe alors en
+vert, et le compteur « N / total traités » est mis à jour. Un nouveau clic retire la marque. Ces marques
+sont enregistrées dans le navigateur, par nom de fichier et selon les coordonnées du point. Elles sont donc
+conservées si l'on recharge la page, le même fichier ou si l'on relance une recherche. Elles figurent aussi
+dans la colonne `traite` du CSV exporté.
+
 ## Fonctionnement
 
 Pour chaque point, la page appelle `GET {API}/search` avec :

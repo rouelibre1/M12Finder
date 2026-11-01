@@ -57,3 +57,8 @@ td.thumb a { display: block; }
 .error { color: #b91c1c; }
 .nav { display: flex; gap: .3rem; align-items: center; white-space: nowrap; }
 tr.pending td { color: #7a8794; }
+
+#doneCount { margin-left: auto; font-weight: 600; color: #15803d; }
+tr.done td { background: #ecfdf3; }
+button.done-btn { white-space: nowrap; }
+button.done-btn.on { background: #16a34a; border-color: #16a34a; color: #fff; }
