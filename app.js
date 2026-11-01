@@ -187,6 +187,7 @@ async function searchPoint(p, signal) {
   const facing = mode === "off" ? null : facingOf(p);
   const faceDir = facing === null ? null : mode === "opposite" ? (facing + 180) % 360 : facing;
   const faceMax = Math.min(90, Math.max(5, Number($("faceMax").value) || 45));
+  const tagPattern = $("priorityTag").value.trim().toLowerCase();
 
   const candidates = (data.features || []).map((f) => {
     const [clon, clat] = f.geometry.coordinates;
@@ -209,15 +210,19 @@ async function searchPoint(p, signal) {
       camToPoint,
       faceOffset,
       inFront: faceOffset === null ? true : faceOffset <= faceMax,
+      tagged: tagPattern !== "" && hasTag(props, tagPattern),
     };
   });
+
+  // Les vues portant le tag prioritaire passent devant, en gardant l'ordre ci-dessous
+  const taggedFirst = (list) => [...list.filter((c) => c.tagged), ...list.filter((c) => !c.tagged)];
 
   const byDay = (a, b) => (b.datetime || "").slice(0, 10).localeCompare((a.datetime || "").slice(0, 10));
 
   if (faceDir === null) {
     // Plus récente d'abord ; à jour égal, la plus proche
     candidates.sort((a, b) => byDay(a, b) || a.distance - b.distance);
-    return { candidates, facingFallback: false };
+    return { candidates: taggedFirst(candidates), facingFallback: false };
   }
 
   // Vues de face : la plus récente d'abord ; pour un même jour (même passage),
@@ -228,7 +233,27 @@ async function searchPoint(p, signal) {
   const others = candidates.filter((c) => !c.inFront)
     .sort((a, b) => a.faceOffset - b.faceOffset || byDay(a, b));
   const facingFallback = front.length === 0 && others.length > 0;
-  return { candidates: [...front, ...others], facingFallback };
+  return { candidates: taggedFirst([...front, ...others]), facingFallback };
+}
+
+// Vrai si un tag sémantique de la photo, ou d'une de ses annotations, correspond au motif
+// « clé=valeur » : la clé contient la partie avant « = » et la valeur contient la partie après
+// (ex. osm|traffic_sign=FR:AB3;FR:M12b correspond à osm|traffic_sign=FR:M12).
+// Sans « = », le motif est cherché dans « clé=valeur ». Casse ignorée.
+function hasTag(props, pattern) {
+  const tags = [
+    ...(props.semantics || []),
+    ...(props.annotations || []).flatMap((a) => a?.semantics || []),
+  ];
+  const eq = pattern.indexOf("=");
+  const keyPat = eq >= 0 ? pattern.slice(0, eq).trim() : null;
+  const valPat = eq >= 0 ? pattern.slice(eq + 1).trim() : null;
+  return tags.some((t) => {
+    if (!t) return false;
+    const key = String(t.key ?? "").toLowerCase();
+    const value = String(t.value ?? "").toLowerCase();
+    return keyPat === null ? `${key}=${value}`.includes(pattern) : key.includes(keyPat) && value.includes(valPat);
+  });
 }
 
 // ---------------------------------------------------------------------------
@@ -356,7 +381,8 @@ function renderRowBody(i) {
     el("a", { href: url, target: "_blank", rel: "noopener", title: "Ouvrir dans Panoramax, orientée vers le point" },
       is360 && c.pano ? panoThumb(c)
         : c.thumb ? el("img", { src: c.thumb, loading: "lazy", alt: `Vue ${c.id}` }) : "Ouvrir la vue"),
-    el("span", { class: "muted" }, is360 ? "360° " : "", el("a", { href: url, target: "_blank", rel: "noopener" }, "Ouvrir ↗")));
+    el("span", { class: "muted" }, is360 ? "360° " : "", el("a", { href: url, target: "_blank", rel: "noopener" }, "Ouvrir ↗")),
+    c.tagged ? el("div", {}, el("span", { class: "tag", title: `Tag contenant « ${$("priorityTag").value.trim()} »` }, "🏷 tag prioritaire")) : null);
 
   const warn = [];
   if (r.facingFallback) warn.push(el("div", { class: "warn" }, "Aucune vue de face : vue la moins de biais affichée."));
@@ -500,7 +526,7 @@ async function run() {
 
 function exportCSV() {
   const header = ["n", "libelle", "lon", "lat", "picture_id", "collection_id", "date_prise_de_vue",
-    "distance_m", "cap_vers_point", "face_visible", "ecart_face_deg", "nb_candidates", "url_panoramax", "url_miniature", "traite"];
+    "distance_m", "cap_vers_point", "face_visible", "ecart_face_deg", "tag_prioritaire", "nb_candidates", "url_panoramax", "url_miniature", "traite"];
   const rows = [header];
   state.points.forEach((p, i) => {
     const r = state.results[i] || {};
@@ -511,6 +537,7 @@ function exportCSV() {
       c ? c.distance.toFixed(1) : "", c ? Math.round(c.camToPoint) % 360 : "",
       c ? (c.faceOffset === null ? "" : c.inFront ? "oui" : "non") : "",
       c && c.faceOffset !== null ? Math.round(c.faceOffset) : "",
+      c ? (c.tagged ? "oui" : "non") : "",
       r.status === "done" ? r.candidates.length : (r.status === "error" ? "erreur" : ""),
       c ? viewerUrl(c) : "", c && c.thumb ? c.thumb : "",
       isDone(p) ? "oui" : "non",

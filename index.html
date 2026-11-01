@@ -61,6 +61,10 @@
           Écart max. avec l'axe de la face (°)
           <input type="number" id="faceMax" value="45" min="5" max="90" step="5" />
         </label>
+        <label title="Les vues portant ce tag (sur la photo ou sur une annotation) passent en premier : la clé doit contenir la partie avant « = », la valeur la partie après (ex. FR:AB3;FR:M12b correspond à FR:M12). Laisser vide pour désactiver.">
+          Tag prioritaire (contient)
+          <input type="text" id="priorityTag" value="osm|traffic_sign=FR:M12" />
+        </label>
         <label>Requêtes simultanées
           <input type="number" id="concurrency" value="4" min="1" max="10" step="1" />
         </label>

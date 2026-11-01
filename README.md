@@ -58,6 +58,17 @@ la page privilégie les photos qui montrent la **face** du panneau :
 
 L'écart avec la face est affiché pour chaque vue et exporté dans la colonne `ecart_face_deg` du CSV.
 
+### Tag prioritaire
+
+Les vues qui portent un tag sémantique correspondant au champ **Tag prioritaire** passent en tête de la
+liste (par défaut `osm|traffic_sign=FR:M12`). Le tag peut être posé sur la photo entière ou sur une
+annotation de la photo. La clé doit contenir la partie avant `=`, et la valeur la partie après. Ainsi
+`FR:M12`, `FR:M12b` et `FR:AB3;FR:M12b` correspondent. La casse est ignorée.
+
+Parmi les vues taguées, puis parmi les autres, l'ordre reste celui décrit plus haut (de face, puis la plus
+récente…). Les vues taguées sont signalées par une étiquette « tag prioritaire » et par la colonne
+`tag_prioritaire` du CSV. Laisser le champ vide désactive cette priorité.
+
 ## Format d'entrée
 
 GeoJSON en WGS84 (EPSG:4326), géométries `Point` ou `MultiPoint`. Les autres géométries sont ignorées.
