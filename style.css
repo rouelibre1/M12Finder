@@ -1,27 +1,168 @@
+/* Thèmes de couleur : choisis par l'attribut data-theme de <html> (Bleu par défaut) */
+:root, [data-theme="bleu"] {
+  --primary: #2563eb;        /* boutons, bouton ◀ ▶, liens */
+  --on-primary: #fff;        /* texte des boutons pleins */
+  --primary-text: #2563eb;   /* texte des petits boutons et des liens */
+  --bg: #f6f7f9;             /* fond de page */
+  --surface: #fff;           /* fond des cartes, du tableau, de la zone de dépôt */
+  --text: #1d2733;
+  --text-2: #4a5866;         /* sous-titre, libellés, statut */
+  --muted: #7a8794;          /* .muted */
+  --border: #d8dde3;
+  --row-border: #e1e5ea;     /* séparateurs du tableau */
+  --th-bg: #eef1f4;          /* en-tête du tableau */
+  --code-bg: #e7eaee;
+  --thumb-bg: #dde2e7;
+  --warn: #b45309;
+  --error: #b91c1c;
+  --done: #15803d;           /* compteur « traités » */
+  --done-bg: #ecfdf3;        /* lignes traitées */
+  --done-btn: #16a34a;       /* bouton « ✔ Traité » */
+  --on-done-btn: #fff;
+  --tag-bg: #dbeafe;
+  --tag-text: #1e40af;
+  --drop-border: #9aa7b4;
+  --drop-over-bg: #eef3fe;
+}
+
+[data-theme="vert"] {
+  --primary: #15803d;
+  --on-primary: #fff;
+  --primary-text: #15803d;
+  --bg: #f4f8f5;
+  --surface: #fff;
+  --text: #1a2e22;
+  --text-2: #44584b;
+  --muted: #6b7d71;
+  --border: #d3ded6;
+  --row-border: #dfe8e2;
+  --th-bg: #e6f0e9;
+  --code-bg: #e2ebe5;
+  --thumb-bg: #d9e3dc;
+  --warn: #b45309;
+  --error: #b91c1c;
+  /* « Traité » en sarcelle pour rester distinct du vert principal */
+  --done: #0f766e;
+  --done-bg: #d5f5ef;
+  --done-btn: #0f766e;
+  --on-done-btn: #fff;
+  --tag-bg: #dcfce7;
+  --tag-text: #166534;
+  --drop-border: #94a89b;
+  --drop-over-bg: #ecf7ef;
+}
+
+[data-theme="violet"] {
+  --primary: #7c3aed;
+  --on-primary: #fff;
+  --primary-text: #6d28d9;
+  --bg: #f8f7fb;
+  --surface: #fff;
+  --text: #261d33;
+  --text-2: #554a66;
+  --muted: #7d7390;
+  --border: #ddd8e5;
+  --row-border: #e6e1ee;
+  --th-bg: #f0ecf6;
+  --code-bg: #ebe7f1;
+  --thumb-bg: #e2dde9;
+  --warn: #b45309;
+  --error: #b91c1c;
+  --done: #15803d;
+  --done-bg: #ecfdf3;
+  --done-btn: #15803d;
+  --on-done-btn: #fff;
+  --tag-bg: #ede9fe;
+  --tag-text: #5b21b6;
+  --drop-border: #a99ab8;
+  --drop-over-bg: #f3effd;
+}
+
+[data-theme="orange"] {
+  --primary: #c2410c;
+  --on-primary: #fff;
+  --primary-text: #c2410c;
+  --bg: #faf8f6;
+  --surface: #fff;
+  --text: #2e241c;
+  --text-2: #5e4f44;
+  --muted: #85766a;
+  --border: #e3dbd4;
+  --row-border: #ebe4de;
+  --th-bg: #f5eee8;
+  --code-bg: #efe8e2;
+  --thumb-bg: #e6ded6;
+  --warn: #a16207;
+  --error: #b91c1c;
+  --done: #15803d;
+  --done-bg: #ecfdf3;
+  --done-btn: #15803d;
+  --on-done-btn: #fff;
+  --tag-bg: #ffedd5;
+  --tag-text: #9a3412;
+  --drop-border: #b8a597;
+  --drop-over-bg: #fff4ec;
+}
+
+[data-theme="sombre"] {
+  color-scheme: dark; /* champs de saisie, listes et barres de défilement sombres */
+  --primary: #2563eb;
+  --on-primary: #fff;
+  --primary-text: #93c5fd;
+  --bg: #12161c;
+  --surface: #1c232c;
+  --text: #e4e8ee;
+  --text-2: #b2bcc8;
+  --muted: #8f9bab;
+  --border: #354050;
+  --row-border: #2c3542;
+  --th-bg: #262f3b;
+  --code-bg: #2c3542;
+  --thumb-bg: #2c3542;
+  --warn: #fbbf24;
+  --error: #f87171;
+  --done: #4ade80;
+  --done-bg: #183828;
+  --done-btn: #15803d;
+  --on-done-btn: #fff;
+  --tag-bg: #1e3a8a;
+  --tag-text: #dbeafe;
+  --drop-border: #566376;
+  --drop-over-bg: #1a2a45;
+}
+
+/* Liens : couleur du navigateur en Bleu (rendu d'origine), couleur du thème sinon */
+html:not([data-theme="bleu"]) a:not(.muted):link,
+html:not([data-theme="bleu"]) a:not(.muted):visited { color: var(--primary-text); }
+
 * { box-sizing: border-box; }
 body {
   font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   margin: 0 auto;
   padding: 1rem 1.5rem 3rem;
   max-width: 1300px;
-  color: #1d2733;
-  background: #f6f7f9;
+  color: var(--text);
+  background: var(--bg);
 }
 h1 { margin: 0 0 .25rem; }
-header p { margin-top: 0; color: #4a5866; }
-code { background: #e7eaee; padding: 0 .25em; border-radius: 3px; }
+header p { margin-top: 0; color: var(--text-2); }
+code { background: var(--code-bg); padding: 0 .25em; border-radius: 3px; }
+
+.title-row { display: flex; align-items: center; justify-content: space-between; gap: .5rem 1rem; flex-wrap: wrap; }
+.theme-picker { display: flex; align-items: center; gap: .4rem; font-size: .85rem; color: var(--text-2); }
+.theme-picker select { font: inherit; padding: .2rem .4rem; color: var(--text); }
 
 #dropzone {
-  border: 2px dashed #9aa7b4;
+  border: 2px dashed var(--drop-border);
   border-radius: 8px;
   padding: 1rem;
   text-align: center;
-  background: #fff;
+  background: var(--surface);
 }
-#dropzone.over { border-color: #2563eb; background: #eef3fe; }
+#dropzone.over { border-color: var(--primary); background: var(--drop-over-bg); }
 #dropzone p { margin: 0 0 .5rem; }
 
-details { margin: 1rem 0; background: #fff; border: 1px solid #d8dde3; border-radius: 8px; padding: .5rem 1rem; }
+details { margin: 1rem 0; background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: .5rem 1rem; }
 summary { cursor: pointer; font-weight: 600; }
 .params {
   display: grid;
@@ -29,37 +170,37 @@ summary { cursor: pointer; font-weight: 600; }
   gap: .75rem 1rem;
   padding: .75rem 0 .25rem;
 }
-.params label { display: flex; flex-direction: column; font-size: .85rem; gap: .2rem; color: #4a5866; }
-.params input, .params select { font: inherit; padding: .3rem .4rem; color: #1d2733; }
+.params label { display: flex; flex-direction: column; font-size: .85rem; gap: .2rem; color: var(--text-2); }
+.params input, .params select { font: inherit; padding: .3rem .4rem; color: var(--text); }
 
 .actions { display: flex; gap: .5rem; align-items: center; flex-wrap: wrap; }
 button {
   font: inherit;
   padding: .45rem .9rem;
   border-radius: 6px;
-  border: 1px solid #2563eb;
-  background: #2563eb;
-  color: #fff;
+  border: 1px solid var(--primary);
+  background: var(--primary);
+  color: var(--on-primary);
   cursor: pointer;
 }
 button:disabled { opacity: .45; cursor: default; }
-button.small { padding: .1rem .45rem; background: #fff; color: #2563eb; }
-#status { color: #4a5866; }
+button.small { padding: .1rem .45rem; background: var(--surface); color: var(--primary-text); }
+#status { color: var(--text-2); }
 
-table { width: 100%; border-collapse: collapse; margin-top: 1rem; background: #fff; }
-th, td { border-bottom: 1px solid #e1e5ea; padding: .5rem; text-align: left; vertical-align: middle; }
-th { background: #eef1f4; position: sticky; top: 0; z-index: 1; }
+table { width: 100%; border-collapse: collapse; margin-top: 1rem; background: var(--surface); }
+th, td { border-bottom: 1px solid var(--row-border); padding: .5rem; text-align: left; vertical-align: middle; }
+th { background: var(--th-bg); position: sticky; top: 0; z-index: 1; }
 td.thumb { width: 260px; }
-td.thumb img, td.thumb canvas { width: 240px; height: 160px; object-fit: cover; border-radius: 4px; display: block; background: #dde2e7; }
+td.thumb img, td.thumb canvas { width: 240px; height: 160px; object-fit: cover; border-radius: 4px; display: block; background: var(--thumb-bg); }
 td.thumb a { display: block; }
-.muted { color: #7a8794; font-size: .85rem; }
-.warn { color: #b45309; font-size: .85rem; }
-.error { color: #b91c1c; }
+.muted { color: var(--muted); font-size: .85rem; }
+.warn { color: var(--warn); font-size: .85rem; }
+.error { color: var(--error); }
 .nav { display: flex; gap: .3rem; align-items: center; white-space: nowrap; }
-tr.pending td { color: #7a8794; }
-.tag { display: inline-block; margin-top: .25rem; padding: 0 .4rem; border-radius: 3px; background: #dbeafe; color: #1e40af; font-size: .8rem; }
+tr.pending td { color: var(--muted); }
+.tag { display: inline-block; margin-top: .25rem; padding: 0 .4rem; border-radius: 3px; background: var(--tag-bg); color: var(--tag-text); font-size: .8rem; }
 
-#doneCount { margin-left: auto; font-weight: 600; color: #15803d; }
-tr.done td { background: #ecfdf3; }
+#doneCount { margin-left: auto; font-weight: 600; color: var(--done); }
+tr.done td { background: var(--done-bg); }
 button.done-btn { white-space: nowrap; }
-button.done-btn.on { background: #16a34a; border-color: #16a34a; color: #fff; }
+button.done-btn.on { background: var(--done-btn); border-color: var(--done-btn); color: var(--on-done-btn); }

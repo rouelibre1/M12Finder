@@ -1,14 +1,32 @@
 <!DOCTYPE html>
-<html lang="fr">
+<html lang="fr" data-theme="bleu">
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>M12Finder – vues Panoramax par point</title>
+  <script>
+    // Applique le thème mémorisé avant l'affichage, pour éviter un flash de couleurs
+    try {
+      var t = localStorage.getItem("m12finder:theme");
+      if (/^(bleu|vert|violet|orange|sombre)$/.test(t)) document.documentElement.setAttribute("data-theme", t);
+    } catch (e) {}
+  </script>
   <link rel="stylesheet" href="style.css" />
 </head>
 <body>
   <header>
-    <h1>M12Finder</h1>
+    <div class="title-row">
+      <h1>M12Finder</h1>
+      <label class="theme-picker">Thème
+        <select id="theme">
+          <option value="bleu">Bleu</option>
+          <option value="vert">Vert</option>
+          <option value="violet">Violet</option>
+          <option value="orange">Orange</option>
+          <option value="sombre">Sombre</option>
+        </select>
+      </label>
+    </div>
     <p>Chargez un GeoJSON de points : pour chaque point, l'outil cherche la vue Panoramax la plus récente qui regarde vers ce point.</p>
   </header>
 

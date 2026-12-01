@@ -23,6 +23,9 @@ sont enregistrées dans le navigateur, par nom de fichier et selon les coordonn�
 conservées si l'on recharge la page, le même fichier ou si l'on relance une recherche. Elles figurent aussi
 dans la colonne `traite` du CSV exporté.
 
+Le menu **Thème**, en haut à droite, change les couleurs de l'interface : Bleu (par défaut), Vert, Violet,
+Orange ou Sombre. Le choix est enregistré dans le navigateur et réappliqué à chaque ouverture de la page.
+
 ## Fonctionnement
 
 Pour chaque point, la page appelle `GET {API}/search` avec :

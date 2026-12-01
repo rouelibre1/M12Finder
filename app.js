@@ -595,3 +595,18 @@ $("stop").addEventListener("click", () => state.abort && state.abort.abort());
 $("export").addEventListener("click", exportCSV);
 $("labelField").addEventListener("change", () => state.points.length && renderAll());
 $("angleField").addEventListener("change", refreshConvention);
+
+// ---------------------------------------------------------------------------
+// Thème de couleur (mémorisé dans le navigateur ; appliqué dès le <head>)
+// ---------------------------------------------------------------------------
+const THEME_KEY = "m12finder:theme";
+const themeSelect = $("theme");
+themeSelect.value = document.documentElement.getAttribute("data-theme") || "bleu";
+themeSelect.addEventListener("change", () => {
+  document.documentElement.setAttribute("data-theme", themeSelect.value);
+  try {
+    localStorage.setItem(THEME_KEY, themeSelect.value);
+  } catch (e) {
+    // Stockage indisponible : le thème s'applique pour cette visite seulement
+  }
+});
