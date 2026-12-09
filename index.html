@@ -30,9 +30,10 @@
     <p>Chargez un GeoJSON de points : pour chaque point, l'outil cherche la vue Panoramax la plus récente qui regarde vers ce point.</p>
   </header>
 
-  <section id="input">
+  <main>
+  <section id="input" aria-label="Fichier et paramètres">
     <div id="dropzone">
-      <p>Glissez un fichier <code>.geojson</code> ici ou</p>
+      <p><label for="file">Glissez un fichier <code>.geojson</code> ici ou choisissez-le :</label></p>
       <input type="file" id="file" accept=".geojson,.json,application/geo+json,application/json" />
     </div>
 
@@ -51,38 +52,48 @@
         <label>Distance max (m)
           <input type="number" id="distMax" value="20" min="1" step="1" />
         </label>
-        <label title="Écart d'angle accepté entre l'axe de la photo et la direction du point (2 à 180°). Plus petit = point plus centré. Ignoré pour les photos 360°.">
+        <div class="field">
+          <label>
           Tolérance de cadrage (°)
-          <input type="number" id="fov" value="60" min="2" max="180" step="1" />
-        </label>
+          <input type="number" id="fov" value="60" min="2" max="180" step="1" aria-describedby="h-fov" /></label>
+          <small class="hint" id="h-fov">Écart accepté entre l'axe de la photo et la direction du point (2 à 180°). Plus petit = point plus centré. Ignoré pour les photos 360°.</small>
+        </div>
         <label>Prises de vue depuis le
           <input type="date" id="minDate" />
         </label>
         <label>Champ libellé
           <select id="labelField"><option value="">(n° de ligne)</option></select>
         </label>
-        <label title="Champ contenant l'orientation de la face du panneau, en degrés depuis le nord. Si plusieurs valeurs (« 202, 202 »), la première est utilisée.">
+        <div class="field">
+          <label>
           Champ orientation
-          <select id="angleField"><option value="">(aucun)</option></select>
-        </label>
-        <label title="Sens de lecture de l'angle. « Automatique » le déduit du fichier : les panneaux de feux font face aux véhicules qui arrivent vers le carrefour.">
+          <select id="angleField" aria-describedby="h-angle"><option value="">(aucun)</option></select></label>
+          <small class="hint" id="h-angle">Orientation de la face du panneau, en degrés depuis le nord. Si plusieurs valeurs (« 202, 202 »), la première est utilisée.</small>
+        </div>
+        <div class="field">
+          <label>
           Face visible
-          <select id="angleMode">
+          <select id="angleMode" aria-describedby="h-mode angleHint">
             <option value="auto">Automatique (déduit du fichier)</option>
             <option value="off">Ignorer l'orientation</option>
             <option value="facing">L'angle indique où regarde la face</option>
             <option value="opposite">L'angle indique le sens de circulation (face à l'opposé)</option>
-          </select>
-          <span id="angleHint" class="muted"></span>
-        </label>
-        <label title="Écart maximal entre l'axe perpendiculaire à la face et la direction panneau → photo. 0° = photo prise pile en face ; 90° = de profil.">
+          </select></label>
+          <small class="hint" id="h-mode">« Automatique » déduit le sens du fichier : les panneaux de feux font face aux véhicules qui arrivent vers le carrefour.</small>
+          <small id="angleHint" class="hint detected"></small>
+        </div>
+        <div class="field">
+          <label>
           Écart max. avec l'axe de la face (°)
-          <input type="number" id="faceMax" value="45" min="5" max="90" step="5" />
-        </label>
-        <label title="Les vues portant ce tag (sur la photo ou sur une annotation) passent en premier : la clé doit contenir la partie avant « = », la valeur la partie après (ex. FR:AB3;FR:M12b correspond à FR:M12). Laisser vide pour désactiver.">
+          <input type="number" id="faceMax" value="45" min="5" max="90" step="5" aria-describedby="h-face" /></label>
+          <small class="hint" id="h-face">Entre l'axe perpendiculaire à la face et la direction panneau → photo. 0° = photo prise pile en face ; 90° = de profil.</small>
+        </div>
+        <div class="field">
+          <label>
           Tag prioritaire (contient)
-          <input type="text" id="priorityTag" value="osm|traffic_sign=FR:M12" />
-        </label>
+          <input type="text" id="priorityTag" value="osm|traffic_sign=FR:M12" aria-describedby="h-tag" /></label>
+          <small class="hint" id="h-tag">Les vues portant ce tag (photo ou annotation) passent en premier. La clé contient la partie avant « = », la valeur la partie après : FR:AB3;FR:M12b correspond à FR:M12. Vide = désactivé.</small>
+        </div>
         <label>Requêtes simultanées
           <input type="number" id="concurrency" value="4" min="1" max="10" step="1" />
         </label>
@@ -96,25 +107,28 @@
       <span id="status"></span>
       <span id="doneCount"></span>
     </div>
+    <div id="announcer" class="sr-only" role="status" aria-live="polite" aria-atomic="true"></div>
   </section>
 
-  <section>
+  <section aria-label="Résultats">
     <table id="results" hidden>
+      <caption class="sr-only">Vue Panoramax retenue pour chaque point</caption>
       <thead>
         <tr>
-          <th>#</th>
-          <th>Point</th>
-          <th>Vue</th>
-          <th>Date de prise de vue</th>
-          <th>Distance</th>
-          <th>Cap vers le point</th>
-          <th>Candidates</th>
-          <th>Traité</th>
+          <th scope="col">#</th>
+          <th scope="col">Point</th>
+          <th scope="col">Vue</th>
+          <th scope="col">Date de prise de vue</th>
+          <th scope="col">Distance</th>
+          <th scope="col">Cap vers le point</th>
+          <th scope="col">Candidates</th>
+          <th scope="col">Traité</th>
         </tr>
       </thead>
       <tbody></tbody>
     </table>
   </section>
+  </main>
 
   <script src="app.js"></script>
 </body>

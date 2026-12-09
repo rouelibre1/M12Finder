@@ -88,8 +88,8 @@ function labelOf(p) {
 }
 
 // Première valeur numérique du champ d'orientation (« 202, 202 » -> 202)
-function facingOf(p) {
-  const f = $("angleField").value;
+function facingOf(p, field = $("angleField").value) {
+  const f = field;
   if (!f) return null;
   let v = p.props[f];
   if (Array.isArray(v)) v = v[0];
@@ -104,17 +104,41 @@ function facingOf(p) {
 // angle ≈ cap vers le carrefour  -> l'angle est le sens de circulation ("opposite") ;
 // angle ≈ cap opposé             -> l'angle est la direction de la face ("facing").
 function detectConvention(points) {
-  const sample = points.filter((p) => facingOf(p) !== null).slice(0, 3000);
+  const field = $("angleField").value;
+  const sample = [], facings = [];
+  for (const p of points) {
+    if (sample.length >= 3000) break;
+    const f = facingOf(p, field);
+    if (f !== null) { sample.push(p); facings.push(f); }
+  }
+  // Grille de cases d'au moins 50 m : seuls les points des 9 cases autour sont comparés
+  const cellLat = 50 / 111000;
+  const maxLat = Math.min(85, Math.max(0, ...sample.map((p) => Math.abs(p.lat))));
+  const cellLon = cellLat / Math.cos(toRad(maxLat));
+  const cellOf = (p) => [Math.floor(p.lon / cellLon), Math.floor(p.lat / cellLat)];
+  const grid = new Map();
+  sample.forEach((p, j) => {
+    const key = cellOf(p).join(",");
+    if (!grid.has(key)) grid.set(key, []);
+    grid.get(key).push(j);
+  });
   let toward = 0, away = 0;
-  sample.forEach((p) => {
+  sample.forEach((p, j) => {
+    const [cx, cy] = cellOf(p);
+    const near = [];
+    for (let dx = -1; dx <= 1; dx++) {
+      for (let dy = -1; dy <= 1; dy++) near.push(...(grid.get(`${cx + dx},${cy + dy}`) || []));
+    }
+    near.sort((a, b) => a - b); // même ordre de sommation que le parcours complet
     let n = 0, sLon = 0, sLat = 0;
-    sample.forEach((q) => {
-      if (q !== p && distanceM(p.lon, p.lat, q.lon, q.lat) < 50) { n++; sLon += q.lon; sLat += q.lat; }
+    near.forEach((k) => {
+      const q = sample[k];
+      if (k !== j && distanceM(p.lon, p.lat, q.lon, q.lat) < 50) { n++; sLon += q.lon; sLat += q.lat; }
     });
     if (n < 2) return;
     const cLon = sLon / n, cLat = sLat / n;
     if (distanceM(p.lon, p.lat, cLon, cLat) < 5) return;
-    const d = angleDiff(facingOf(p), bearing(p.lon, p.lat, cLon, cLat));
+    const d = angleDiff(facings[j], bearing(p.lon, p.lat, cLon, cLat));
     if (d <= 60) toward++;
     else if (d >= 120) away++;
   });
@@ -159,14 +183,32 @@ function searchUrl(p, withSort) {
   return `${base}/search?${params}`;
 }
 
+// Message lisible pour une réponse en erreur de l'instance Panoramax
+function httpMessage(status) {
+  if (status === 429) return `Trop de requêtes : baissez « Requêtes simultanées » puis réessayez (HTTP ${status})`;
+  if (status === 404) return `Adresse de l'API introuvable : vérifiez « API Panoramax » (HTTP ${status})`;
+  if (status >= 500) return `Instance Panoramax indisponible pour l'instant (HTTP ${status})`;
+  return `Requête refusée par l'instance Panoramax (HTTP ${status})`;
+}
+
 async function fetchJSON(url, signal) {
-  const r = await fetch(url, { signal, headers: { Accept: "application/geo+json, application/json" } });
+  let r;
+  try {
+    r = await fetch(url, { signal, headers: { Accept: "application/geo+json, application/json" } });
+  } catch (e) {
+    if (signal && signal.aborted) throw e;
+    throw new Error("Instance injoignable : vérifiez la connexion et l'adresse « API Panoramax »");
+  }
   if (!r.ok) {
-    const err = new Error(`HTTP ${r.status}`);
+    const err = new Error(httpMessage(r.status));
     err.status = r.status;
     throw err;
   }
-  return r.json();
+  try {
+    return await r.json();
+  } catch (e) {
+    throw new Error("Réponse illisible : l'adresse « API Panoramax » ne semble pas être une API Panoramax");
+  }
 }
 
 let sortSupported = true;
@@ -343,64 +385,100 @@ function el(tag, attrs = {}, ...children) {
   return e;
 }
 
+// Icônes SVG (trait de 2 px, couleur du texte)
+const ICONS = {
+  prev: "M15 5l-7 7 7 7",
+  next: "M9 5l7 7-7 7",
+  check: "M5 12.5l4.5 4.5L19 7.5",
+};
+function icon(name) {
+  const NS = "http://www.w3.org/2000/svg";
+  const svg = document.createElementNS(NS, "svg");
+  svg.setAttribute("viewBox", "0 0 24 24");
+  svg.setAttribute("class", "icon");
+  svg.setAttribute("aria-hidden", "true");
+  svg.setAttribute("focusable", "false");
+  const path = document.createElementNS(NS, "path");
+  path.setAttribute("d", ICONS[name]);
+  svg.appendChild(path);
+  return svg;
+}
+
+// Cellule de données : data-label sert d'intitulé en affichage carte (mobile)
+const cell = (label, attrs, ...children) => el("td", { "data-label": label, ...attrs }, ...children);
+
 function renderRowBody(i) {
   const p = state.points[i];
   const r = state.results[i];
   const tr = el("tr", { id: `row-${i}` });
 
-  const pointCell = el("td", {},
+  const idxCell = el("td", { class: "idx" }, String(p.idx));
+  const pointCell = el("td", { class: "point", "data-idx": String(p.idx) },
     el("strong", {}, labelOf(p)), el("br"),
     el("a", { href: osmUrl(p), target: "_blank", rel: "noopener", class: "muted" },
       `${p.lat.toFixed(6)}, ${p.lon.toFixed(6)}`));
 
   if (!r || r.status === "pending") {
     tr.className = "pending";
-    tr.append(el("td", {}, String(p.idx)), pointCell, el("td", { colspan: 5 }, "En attente…"));
+    tr.append(idxCell, pointCell, el("td", { colspan: 5, class: "wide" }, "En attente…"));
     return tr;
   }
   if (r.status === "loading") {
     tr.className = "pending";
-    tr.append(el("td", {}, String(p.idx)), pointCell, el("td", { colspan: 5 }, "Recherche…"));
+    tr.append(idxCell, pointCell, el("td", { colspan: 5, class: "wide" }, "Recherche des vues…"));
     return tr;
   }
   if (r.status === "error") {
-    tr.append(el("td", {}, String(p.idx)), pointCell,
-      el("td", { colspan: 5, class: "error" }, `Erreur : ${r.error}`));
+    tr.append(idxCell, pointCell,
+      el("td", { colspan: 5, class: "wide" },
+        el("div", { class: "error" }, r.error),
+        el("button", { class: "small", "data-action": "retry", onclick: () => retryPoint(i) },
+          "Réessayer ce point")));
     return tr;
   }
   if (!r.candidates.length) {
-    tr.append(el("td", {}, String(p.idx)), pointCell,
-      el("td", { colspan: 5, class: "muted" }, "Aucune vue Panoramax ne regarde ce point."));
+    tr.append(idxCell, pointCell,
+      el("td", { colspan: 5, class: "wide muted" },
+        "Aucune vue Panoramax ne regarde ce point. Essayez d'augmenter la distance max ou la tolérance de cadrage."));
     return tr;
   }
 
   const c = r.candidates[r.choice];
   const url = viewerUrl(c);
   const is360 = c.fov === 360;
-  const thumbCell = el("td", { class: "thumb" },
-    el("a", { href: url, target: "_blank", rel: "noopener", title: "Ouvrir dans Panoramax, orientée vers le point" },
+  const thumbCell = cell("Vue", { class: "thumb" },
+    // Le lien de l'image double « Ouvrir » : retiré de l'ordre de tabulation
+    el("a", { href: url, target: "_blank", rel: "noopener", tabindex: "-1", title: "Ouvrir dans Panoramax, orientée vers le point" },
       is360 && c.pano ? panoThumb(c)
-        : c.thumb ? el("img", { src: c.thumb, loading: "lazy", alt: `Vue ${c.id}` }) : "Ouvrir la vue"),
-    el("span", { class: "muted" }, is360 ? "360° " : "", el("a", { href: url, target: "_blank", rel: "noopener" }, "Ouvrir ↗")),
-    c.tagged ? el("div", {}, el("span", { class: "tag", title: `Tag contenant « ${$("priorityTag").value.trim()} »` }, "🏷 tag prioritaire")) : null);
+        : c.thumb ? el("img", { src: c.thumb, loading: "lazy", alt: `Vue ${c.id}`, width: "240", height: "160" }) : "Aperçu indisponible"),
+    el("span", { class: "muted" }, is360 ? "360° · " : "",
+      el("a", { href: url, target: "_blank", rel: "noopener", "aria-label": `Ouvrir la vue ${r.choice + 1} dans Panoramax (nouvel onglet)` }, "Ouvrir ↗")),
+    c.tagged ? el("div", {}, el("span", { class: "tag" }, "Tag prioritaire")) : null);
 
   const warn = [];
   if (r.facingFallback) warn.push(el("div", { class: "warn" }, "Aucune vue de face : vue la moins de biais affichée."));
   else if (!c.inFront) warn.push(el("div", { class: "warn" }, "Vue de biais, de profil ou de dos."));
 
-  const nav = el("td", {}, el("div", { class: "nav" },
-    el("button", { class: "small", onclick: () => choose(i, -1), ...(r.choice === 0 ? { disabled: "" } : {}) }, "◀"),
-    `${r.choice + 1} / ${r.candidates.length}`,
-    el("button", { class: "small", onclick: () => choose(i, +1), ...(r.choice >= r.candidates.length - 1 ? { disabled: "" } : {}) }, "▶")),
+  const n = r.candidates.length;
+  const nav = cell("Candidates", {}, el("div", { class: "nav" },
+    el("button", {
+      class: "small icon-btn", "data-action": "prev", "aria-label": "Vue précédente",
+      onclick: () => choose(i, -1), ...(r.choice === 0 ? { disabled: "" } : {}),
+    }, icon("prev")),
+    el("span", { class: "count" }, `${r.choice + 1} / ${n}`),
+    el("button", {
+      class: "small icon-btn", "data-action": "next", "aria-label": "Vue suivante",
+      onclick: () => choose(i, +1), ...(r.choice >= n - 1 ? { disabled: "" } : {}),
+    }, icon("next"))),
     warn);
 
   tr.append(
-    el("td", {}, String(p.idx)),
+    idxCell,
     pointCell,
     thumbCell,
-    el("td", {}, formatDate(c.datetime)),
-    el("td", {}, `${c.distance.toFixed(1)} m`),
-    el("td", {}, `${Math.round(c.camToPoint) % 360}°`,
+    cell("Prise de vue", { class: "stat" }, formatDate(c.datetime)),
+    cell("Distance", { class: "stat" }, `${c.distance.toFixed(1)} m`),
+    cell("Cap vers le point", { class: "stat" }, `${Math.round(c.camToPoint) % 360}°`,
       c.faceOffset === null ? null : el("div", { class: c.inFront ? "muted" : "warn" },
         `écart / face : ${Math.round(c.faceOffset)}°`)),
     nav,
@@ -412,27 +490,37 @@ function renderRow(i) {
   const tr = renderRowBody(i);
   const done = isDone(state.points[i]);
   if (done) tr.classList.add("done");
-  tr.appendChild(el("td", {},
+  tr.appendChild(el("td", { class: "done-cell" },
     el("button", {
       class: done ? "small done-btn on" : "small done-btn",
+      "data-action": "done",
       "aria-pressed": String(done),
-      title: done ? "Cliquer pour retirer la marque" : "Marquer ce point comme traité",
       onclick: () => toggleDone(i),
-    }, done ? "✔ Traité" : "Marquer traité")));
+    }, done ? [icon("check"), "Traité"] : "Marquer traité")));
   return tr;
 }
 
+// Remplace la ligne en gardant le focus clavier sur le bouton équivalent
 function updateRow(i) {
   const old = document.getElementById(`row-${i}`);
+  const active = old && old.contains(document.activeElement) ? document.activeElement : null;
+  const action = active && active.dataset.action;
   const row = renderRow(i);
   if (old) old.replaceWith(row);
   else $("results").tBodies[0].appendChild(row);
+  if (!active) return;
+  // Bouton désactivé (bout de liste) : on bascule sur l'autre flèche
+  const order = action === "prev" ? ["prev", "next"] : action === "next" ? ["next", "prev"] : [action];
+  const target = order.map((a) => row.querySelector(`[data-action="${a}"]:not(:disabled)`)).find(Boolean) ||
+    row.querySelector("button:not(:disabled)");
+  if (target) target.focus();
 }
 
 function choose(i, delta) {
   const r = state.results[i];
   r.choice = Math.min(r.candidates.length - 1, Math.max(0, r.choice + delta));
   updateRow(i);
+  announce(`Vue ${r.choice + 1} sur ${r.candidates.length}`);
 }
 
 function renderAll() {
@@ -440,6 +528,15 @@ function renderAll() {
   tbody.innerHTML = "";
   state.points.forEach((_, i) => updateRow(i));
   $("results").hidden = state.points.length === 0;
+}
+
+// Annonces pour lecteurs d'écran (zone live invisible)
+let announceTimer = null;
+function announce(t) {
+  const a = $("announcer");
+  a.textContent = "";
+  clearTimeout(announceTimer);
+  announceTimer = setTimeout(() => { a.textContent = t; }, 50);
 }
 
 function setStatus(t) { $("status").textContent = t; }
@@ -479,6 +576,24 @@ function toggleDone(i) {
   saveDone();
   updateRow(i);
   updateDoneCount();
+  announce(`${labelOf(state.points[i])} : ${state.done.has(k) ? "marqué traité" : "marque retirée"}. ${$("doneCount").textContent}`);
+}
+
+// Relance la recherche pour un seul point (après une erreur)
+async function retryPoint(i) {
+  const signal = (state.abort && !state.abort.signal.aborted) ? state.abort.signal : new AbortController().signal;
+  state.results[i] = { status: "loading" };
+  updateRow(i);
+  try {
+    const { candidates, facingFallback } = await searchPoint(state.points[i], signal);
+    state.results[i] = { status: "done", candidates, choice: 0, facingFallback };
+    announce(`${labelOf(state.points[i])} : ${candidates.length ? `${candidates.length} vue(s) trouvée(s)` : "aucune vue"}`);
+  } catch (e) {
+    state.results[i] = { status: "error", error: e.message || String(e) };
+    announce(`${labelOf(state.points[i])} : ${state.results[i].error}`);
+  }
+  updateRow(i);
+  $("export").disabled = false;
 }
 
 // ---------------------------------------------------------------------------
@@ -491,6 +606,7 @@ async function run() {
   sortSupported = true;
   state.results = state.points.map(() => ({ status: "pending" }));
   renderAll();
+  announce(`Recherche lancée pour ${state.points.length} points`);
   $("run").disabled = true;
   $("stop").disabled = false;
   $("export").disabled = true;
@@ -518,7 +634,11 @@ async function run() {
   const n = Math.min(10, Math.max(1, Number($("concurrency").value) || 4));
   await Promise.all(Array.from({ length: n }, worker));
 
-  setStatus(`${signal.aborted ? "Arrêté – " : "Terminé – "}${done} / ${total} points analysés, ${found} avec une vue`);
+  const errors = state.results.filter((r) => r.status === "error").length;
+  const summary = `${signal.aborted ? "Arrêté – " : "Terminé – "}${done} / ${total} points analysés, ${found} avec une vue` +
+    (errors ? `, ${errors} en erreur (bouton « Réessayer ce point » sur chaque ligne)` : "");
+  setStatus(summary);
+  announce(summary);
   $("run").disabled = false;
   $("stop").disabled = true;
   $("export").disabled = done === 0;
@@ -570,15 +690,28 @@ function loadText(text, name) {
     updateDoneCount();
     $("run").disabled = points.length === 0;
     $("export").disabled = true;
-    setStatus(`${name} : ${points.length} points chargés` + (skipped ? ` (${skipped} entités ignorées, non ponctuelles)` : ""));
+    const msg = points.length === 0
+      ? `${name} : aucun point trouvé. Seules les géométries Point et MultiPoint sont lues` +
+        (skipped ? ` (${skipped} entités ignorées).` : ".")
+      : `${name} : ${points.length} points chargés` + (skipped ? ` (${skipped} entités ignorées, non ponctuelles)` : "");
+    setStatus(msg);
+    announce(msg);
   } catch (e) {
-    setStatus(`Fichier illisible : ${e.message}`);
+    const msg = `${name} n'est pas un GeoJSON lisible (${e.message}). Choisissez un fichier .geojson ou .json valide.`;
+    setStatus(msg);
+    announce(msg);
   }
 }
 
 function loadFile(file) {
   if (!file) return;
-  file.text().then((t) => loadText(t, file.name));
+  file.text()
+    .then((t) => loadText(t, file.name))
+    .catch(() => {
+      const msg = `Impossible de lire ${file.name} : le fichier est peut-être déplacé ou trop volumineux.`;
+      setStatus(msg);
+      announce(msg);
+    });
 }
 
 $("file").addEventListener("change", (e) => loadFile(e.target.files[0]));
